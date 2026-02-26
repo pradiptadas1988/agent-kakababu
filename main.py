@@ -9,7 +9,6 @@ from tavily import TavilyClient
 
 load_dotenv()
 
-
 tavily = TavilyClient()
 
 @tool
@@ -42,7 +41,6 @@ def main():
         }
     )
     print(result)
-
 
 if __name__ == "__main__":
     main()
