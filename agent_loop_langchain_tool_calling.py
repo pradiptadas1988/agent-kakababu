@@ -3,11 +3,13 @@ from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
 from langchain.tools import tool
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages.tool import tool_call
 from langsmith import traceable
 
 load_dotenv()
 
 MODEL = "qwen3:1.7b"
+PROVIDER = "ollama"
 MAX_ITERATIONS = 10
 
 # --- Tools (LangChain @tool decorator) ---
@@ -40,7 +42,7 @@ def get_product_discount(product_price: float, discount_tier: str) -> float:
 def run_agent(question: str):
     tools = [get_product_price, get_product_discount]
     tools_dict = {t.name: t for t in tools}
-    llm = init_chat_model(f"ollama:{MODEL}", temperature = 0)
+    llm = init_chat_model(f"{PROVIDER}:{MODEL}", temperature = 0)
     llm_with_tools = llm.bind_tools(tools)
     
     print(f"Question: {question}")
@@ -67,8 +69,44 @@ def run_agent(question: str):
         HumanMessage(content=question),
     ]
 
+    for iteration in range(1, MAX_ITERATIONS+1):
+        print(f"\n--- Iteration {iteration}---")
+
+        ai_message = llm_with_tools.invoke(messages)
+
+        tool_calls = ai_message.tool_calls
+
+        if not tool_calls:
+            print(f"final message: {ai_message.content}")
+            return ai_message.content
+
+        # Process only the FIRST tool call — force one tool per iteration
+        tool_call = tool_calls[0]
+        tool_name = tool_call.get("name")
+        tool_args = tool_call.get("args", {})
+        tool_call_id = tool_call.get("id")
+
+        print(f"  [Tool Selected] {tool_name} with args: {tool_args}")
+
+        tool_to_use = tools_dict.get(tool_name)
+        if tool_to_use is None:
+            raise ValueError(f"Tool '{tool_name}' not found")
+
+        observation = tool_to_use.invoke(tool_args)
+
+        print(f"  [Tool Result] {observation}")
+
+        messages.append(ai_message)
+        messages.append(
+            ToolMessage(content=str(observation), tool_call_id=tool_call_id)
+        )
+
+    print("ERROR: Max iterations reached without a final answer")
+    return None
+
+
 if __name__ == "__main__":
     print("hello langchain agent (.bind_tools)!")
     print()
-    result = run_agent("What is the price of banana after applying silver discount?")
+    result = run_agent("What is the price of apple after applying bronze discount?")
     
