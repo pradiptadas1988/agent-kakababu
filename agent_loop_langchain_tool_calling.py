@@ -3,7 +3,6 @@ from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
 from langchain.tools import tool
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
-from langchain_core.messages.tool import tool_call
 from langsmith import traceable
 
 load_dotenv()
@@ -26,21 +25,21 @@ def get_product_price(product: str) -> float:
     return product_prices.get(product, 0)
 
 @tool
-def get_product_discount(product_price: float, discount_tier: str) -> float:
+def apply_discount(price: float, discount_tier: str) -> float:
     """Apply a discount tier to a price and return the final price.
     Available tiers: bronze, silver, gold."""
-    print(f">>> Executing tool: get_product_discount for discount_tier = {discount_tier})")
+    print(f">>> Executing tool: apply_discount for discount_tier = {discount_tier})")
     discount_tiers = {
         "bronze": 5,
         "silver": 12,
         "gold": 23,
     }
     discount = discount_tiers.get(discount_tier, 0)
-    return round(product_price * (1 - discount / 100), 2)
+    return round(price * (1 - discount / 100), 2)
 
 @traceable(name="Langchain agent loop")
 def run_agent(question: str):
-    tools = [get_product_price, get_product_discount]
+    tools = [get_product_price, apply_discount]
     tools_dict = {t.name: t for t in tools}
     llm = init_chat_model(f"{PROVIDER}:{MODEL}", temperature = 0)
     llm_with_tools = llm.bind_tools(tools)
