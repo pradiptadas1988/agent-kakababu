@@ -1,0 +1,129 @@
+from pyexpat import model
+import ollama
+import re
+import inspect
+
+from dotenv import load_dotenv
+from langsmith import traceable
+
+load_dotenv()
+
+MODEL = "qwen3:1.7b"
+PROVIDER = "ollama"
+MAX_ITERATIONS = 10
+
+# --- Tools (LangChain @tool decorator) ---
+
+@traceable(run_type="tool")
+def get_product_price(product: str) -> float:
+    """Look up the price of a product in the catalog"""
+    print(f">>> Executing tool: get_product_price for product = {product})")
+    product_prices = {
+        "apple": 10,
+        "banana": 20,
+        "cherry": 30,
+    }
+    return product_prices.get(product, 0)
+
+@traceable(run_type="tool")
+def apply_discount(price: float, discount_tier: str) -> float:
+    """Apply a discount tier to a price and return the final price.
+    Available tiers: bronze, silver, gold."""
+    print(f">>> Executing tool: apply_discount for discount_tier = {discount_tier})")
+    discount_tiers = {
+        "bronze": 5,
+        "silver": 12,
+        "gold": 23,
+    }
+    discount = discount_tiers.get(discount_tier, 0)
+    return round(price * (1 - discount / 100), 2)
+
+tools = {
+    "get_product_price": get_product_price,
+    "apply_discount": apply_discount,
+}
+
+# CHANGE 3: Delete the JSON schemas. Tools now live inside the prompt as plain text.
+# We derive descriptions from the functions themselves using inspect.
+
+def get_tool_descriptions(tools_dict):
+    descriptions = []
+    for tool_name, tool_function in tools_dict.items():
+        # __wrapped__ bypasses decorator wrappers (e.g., @traceable adds *, config=None)
+        original_function = getattr(tool_function, "__wrapped__", tool_function)
+        signature = inspect.signature(original_function)
+        docstring = inspect.getdoc(tool_function) or ""
+        descriptions.append(f"{tool_name}{signature} - {docstring}")
+    return "\n".join(descriptions)
+
+tool_descriptions = get_tool_descriptions(tools)
+tool_names = ", ".join(tools.keys())
+
+react_prompt = f"""
+STRICT RULES — you must follow these exactly:
+1. NEVER guess or assume any product price. You MUST call get_product_price first to get the real price.
+2. Only call apply_discount AFTER you have received a price from get_product_price. Pass the exact price returned by get_product_price — do NOT pass a made-up number.
+3. NEVER calculate discounts yourself using math. Always use the apply_discount tool.
+4. If the user does not specify a discount tier, ask them which tier to use — do NOT assume one.
+
+Answer the following questions as best you can. You have access to the following tools:
+
+{tool_descriptions}
+
+Use the following format:
+
+Question: the input question you must answer
+Thought: you should always think about what to do
+Action: the action to take, should be one of [{tool_names}]
+Action Input: the input to the action, as comma separated values
+Observation: the result of the action
+... (this Thought/Action/Action Input/Observation can repeat N times)
+Thought: I now know the final answer
+Final Answer: the final answer to the original input question
+
+Begin!
+
+Question: {{question}}
+Thought:"""
+
+# CHANGE 4: Drop tools= from ollama.chat(). The LLM has no idea it's an agent —
+# all agency comes from the prompt above and our regex parsing below.
+
+@traceable(name="Ollama Chat", run_type="llm")
+def ollama_chat_traced(model, messages, options):
+    return ollama.chat(model=model, messages=messages, options=options)
+
+# --- Agent Loop ---
+
+@traceable(name="Ollama agent loop")
+def run_agent(question: str):    
+    print(f"Question: {question}")
+    print("-" *80)
+
+    # CHANGE 5: One prompt string replaces the system/user message split.
+    prompt = react_prompt.format(question=question)
+    scratchpad = "" 
+
+    for iteration in range(1, MAX_ITERATIONS + 1):
+        print(f"\n--- Iteration {iteration} ---")
+        full_prompt = prompt + scratchpad
+
+        # Stop token prevents the LLM from generating its own Observation —
+        # we inject the real tool result instead.
+        response = ollama_chat_traced(
+            model=MODEL,
+            messages=[{"role": "user", "content": full_prompt}],
+            options={"stop": ["\nObservation"], "temperature": 0},
+        )
+        output = response.message
+        print(f"LLM Output:\n{output}")
+
+    print("ERROR: Max iterations reached without a final answer")
+    return None
+
+
+if __name__ == "__main__":
+    print("hello langchain agent (.bind_tools)!")
+    print()
+    result = run_agent("What is the price of apple after applying bronze discount?")
+    
