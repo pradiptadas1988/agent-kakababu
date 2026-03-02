@@ -64,7 +64,8 @@ if __name__ == "__main__":
     print("Retrieving...")
 
     # Query
-    query = "what is Pinecone in machine learning?"
+    # query = "what is Pinecone in machine learning?"
+    query = "How to decide between traditional AI and generative AI?"
 
     # ========================================================================
     # Option 0: Raw invocation without RAG

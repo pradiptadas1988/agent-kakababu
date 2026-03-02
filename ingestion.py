@@ -10,7 +10,8 @@ load_dotenv()
 if __name__ == "__main__":
     print("Ingesting...!!!")
 
-    loader = TextLoader("/Users/doss/Documents/GenAI/agent-kakababu/mediumblog1.txt")
+    # loader = TextLoader("/Users/doss/Documents/GenAI/agent-kakababu/mediumblog1.txt")
+    loader = TextLoader("/Users/doss/Documents/GenAI/agent-kakababu/ai-doc.txt")
     document = loader.load()
 
     print("Document loading completed...")
